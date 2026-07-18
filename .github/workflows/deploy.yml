@@ -23,8 +23,6 @@ jobs:
           filters: |
             back:
               - 'back/**'
-            front:
-              - 'front/**'
 
   # ─────────────────────────────────────────────────────────────────────
   # 2. Build & Push — Back (seulement si back/ a changé)
