@@ -1,37 +1,13 @@
-name: CI/CD — MediShop
+name: CI/CD — Back
 
 on:
   push:
     branches: [main]
 
 jobs:
-  # ─────────────────────────────────────────────────────────────────────
-  # 1. Détecter quels dossiers ont changé dans le commit
-  # ─────────────────────────────────────────────────────────────────────
-  detect-changes:
-    name: Détecter les changements
-    runs-on: ubuntu-latest
-    outputs:
-      back: ${{ steps.filter.outputs.back }}
-      front: ${{ steps.filter.outputs.front }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            back:
-              - 'back/**'
-
-  # ─────────────────────────────────────────────────────────────────────
-  # 2. Build & Push — Back (seulement si back/ a changé)
-  # ─────────────────────────────────────────────────────────────────────
-  build-push-back:
+  build-push:
     name: Build & Push — Back
     runs-on: ubuntu-latest
-    needs: detect-changes
-    if: needs.detect-changes.outputs.back == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -44,18 +20,14 @@ jobs:
       - name: Build & Push image Back
         uses: docker/build-push-action@v5
         with:
-          context: ./back
+          context: .
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/back:latest
 
-
-  # ─────────────────────────────────────────────────────────────────────
-  # 4. Deploy — Back (SSH via ProxyJump à travers le Front)
-  # ─────────────────────────────────────────────────────────────────────
-  deploy-back:
+  deploy:
     name: Deploy — Back
     runs-on: ubuntu-latest
-    needs: build-push-back
+    needs: build-push
     steps:
       - name: SSH Front → Back (ProxyJump) + déploiement
         uses: appleboy/ssh-action@v1
@@ -70,18 +42,13 @@ jobs:
             set -e
             IMAGE="${{ secrets.DOCKER_USERNAME }}/back:latest"
 
-            # Mémoriser l'image actuelle pour le rollback
             PREVIOUS=$(docker inspect --format='{{.Config.Image}}' back 2>/dev/null || echo "none")
 
-            # Télécharger la nouvelle image depuis Docker Hub
             docker pull $IMAGE
 
-            # Arrêter et supprimer le conteneur existant (|| true = ne pas échouer si absent)
             docker stop back 2>/dev/null || true
             docker rm   back 2>/dev/null || true
 
-            # Lancer le nouveau conteneur
-            # --env-file charge les credentials DB créés par Ansible (/home/ubuntu/.env)
             docker run -d \
               --name back \
               --restart always \
@@ -89,7 +56,6 @@ jobs:
               -p 8080:8080 \
               $IMAGE
 
-            # Attendre le démarrage puis vérifier
             sleep 8
             if ! docker ps --filter "name=^back$" --filter "status=running" | grep -q back; then
               echo "ERREUR : conteneur non démarré — rollback vers $PREVIOUS"
@@ -103,4 +69,3 @@ jobs:
             fi
 
             echo "Déploiement Back réussi"
-
